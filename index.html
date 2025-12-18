@@ -1,0 +1,30 @@
+<!doctype html><html lang="it"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Chatbot FAQ – Biblioteche</title><link rel="stylesheet" href="style.css"/>
+</head><body>
+<header><h1>Chatbot FAQ – Biblioteche di Ateneo</h1><p>Fai una domanda su Alma/Primo. Il bot risponde con le FAQ.</p></header>
+<div class="container"><div class="panel">
+<div id="chat" class="chat" aria-live="polite" aria-label="Conversazione del chatbot"></div>
+<div class="inputbar"><input id="q" type="text" placeholder="Scrivi la tua domanda…"/>
+<button id="ask">Invia</button><button id="clear" class="secondary">Pulisci</button></div></div>
+<div class="alert"><strong>Dati:</strong> aggiornare <span class="code">faq.json</span> per nuove FAQ.</div>
+<footer>Statico lato client · v1.0</footer></div>
+<script>
+function normalize(txt){return txt.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu,'').replace(/[^a-z0-9àèéìòóùç\s]/gi,' ').replace(/\s+/g,' ').trim();}
+const stopwords=new Set(['di','a','da','in','con','su','per','tra','fra','il','lo','la','i','gli','le','un','una','uno','che','e','ed','o','oppure','come','quando','dove','perché','perche']);
+function tokenize(txt){return normalize(txt).split(' ').filter(t=>t&&!stopwords.has(t));}
+function levenshtein(a,b){const m=a.length,n=b.length;const dp=Array.from({length:m+1},()=>new Array(n+1).fill(0));for(let i=0;i<=m;i++)dp[i][0]=i;for(let j=0;j<=n;j++)dp[0][j]=j;for(let i=1;i<=m;i++){for(let j=1;j<=n;j++){const cost=a[i-1]===b[j-1]?0:1;dp[i][j]=Math.min(dp[i-1][j]+1,dp[i][j-1]+1,dp[i-1][j-1]+cost);}}return dp[m][n];}
+function levSim(a,b){if(!a||!b)return 0;const d=levenshtein(a,b);const maxLen=Math.max(a.length,b.length);return 1-(d/Math.max(1,maxLen));}
+function jaccard(aTokens,bTokens){const A=new Set(aTokens),B=new Set(bTokens);const inter=[...A].filter(x=>B.has(x)).length;const union=new Set([...A,...B]).size;return inter/Math.max(1,union);}
+function scoreQuery(query,item){const qn=normalize(query);const inQ=normalize(item.question);const qTok=tokenize(query);const iTok=tokenize(item.question+' '+(item.tags||'').join(' '));const levQ=levSim(qn,inQ);const jacQ=jaccard(qTok,iTok);let tagBoost=0;if(item.tags&&item.tags.length){const tagSet=new Set(item.tags.map(t=>normalize(t)));for(const t of qTok){if(tagSet.has(t))tagBoost+=0.05;}}
+const jacA=jaccard(qTok,tokenize(item.answer));return 0.45*levQ+0.35*jacQ+0.15*jacA+tagBoost;}
+let FAQ=[];async function loadData(){try{const res=await fetch('faq.json?_t='+Date.now());FAQ=await res.json();
+// Normalizza campi: supporta 'question/answer' o 'Descrizione dettagliata/Soluzione proposta'
+FAQ=(FAQ||[]).map(it=>{if(it&&!it.question&&(it['Descrizione dettagliata']||it['Soluzione proposta'])){return {question:(it['Descrizione dettagliata']||'').toString(),answer:(it['Soluzione proposta']||'').toString(),tags:it.tags||[]};}return it;});
+} catch(e){console.error('Errore FAQ',e);FAQ=[];}}
+function topMatches(query,k=3){const scored=FAQ.map(item=>({item,s:scoreQuery(query,item)}));scored.sort((a,b)=>b.s-a.s);return scored.slice(0,k);}function formatTags(tags){if(!tags||!tags.length)return'';return '<div class="tags">'+tags.map(t=>`<span class="tag">${t}</span>`).join('')+'</div>';}
+function nowTime(){const d=new Date();return d.toLocaleString('it-IT',{hour:'2-digit',minute:'2-digit'});}function addMsg(who,html){const chat=document.getElementById('chat');const div=document.createElement('div');div.className='msg '+who;div.innerHTML=`<div class="bubble">${html}<small class="time">${nowTime()}</small></div>`;chat.appendChild(div);chat.scrollTop=chat.scrollHeight;}
+function answer(query){const hits=topMatches(query,3);if(!hits.length||hits[0].s<0.35){addMsg('bot',`Non ho trovato una risposta precisa. Prova a riformulare o consulta queste proposte:<hr class='sep'>`+hits.map(h=>`<div><strong>Possibile:</strong> ${h.item.question}${formatTags(h.item.tags)}</div>`).join(''));return;}const best=hits[0].item;addMsg('bot',`<div><strong>Risposta:</strong> ${best.answer}</div>`+formatTags(best.tags));if(hits[1]){addMsg('bot','<em>Domande simili:</em><ul>'+hits.slice(1).map(h=>`<li>${h.item.question}</li>`).join('')+'</ul>');}}
+function bindUI(){const input=document.getElementById('q');const ask=document.getElementById('ask');const clear=document.getElementById('clear');ask.addEventListener('click',()=>{const q=input.value.trim();if(!q)return;addMsg('user',q);answer(q);input.value='';input.focus();});input.addEventListener('keydown',e=>{if(e.key==='Enter')ask.click();});clear.addEventListener('click',()=>{document.getElementById('chat').innerHTML='';});}
+(async function(){addMsg('bot','Ciao! Sono il chatbot FAQ. Fai una domanda: cerco la risposta nella lista.');await loadData();bindUI();})();
+</script></body></html>

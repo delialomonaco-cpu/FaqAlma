@@ -1,2 +1,1 @@
-# FaqAlma
-Domande e risposte su ALMA
+Pubblica su GitHub Pages/Netlify. Supporta campi "Descrizione dettagliata" e "Soluzione proposta" in faq.json.
